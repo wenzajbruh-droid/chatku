@@ -64,6 +64,7 @@ dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:a
   <input id="pass" type="password" placeholder="Password (min. 6)" aria-label="Password" required minlength="6" autocomplete="current-password">
   <button class="primary">Masuk</button>
   <button type="button" id="signup">Daftar akun baru</button>
+  <button type="button" id="magic">Masuk tanpa password (link email)</button>
   <p id="authmsg" role="status"></p>
 </form>
 
@@ -106,7 +107,12 @@ dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:a
   <form method="dialog">
     <button class="round" value="cancel" aria-label="Kembali">←</button>
     <h1>Pengaturan</h1>
-    <div class="card" id="account"></div>
+    <div class="card">
+      <span id="account"></span>
+      <input id="newpass" type="password" placeholder="Password baru (min. 6)" aria-label="Password baru" autocomplete="new-password">
+      <button type="button" id="setpass">Ganti password</button>
+      <small id="passmsg" role="status"></small>
+    </div>
     <div class="card">
       <label for="provider">Penyedia</label>
       <select id="provider"><option value="vikey">Vikey</option><option value="runcomputer">Runcomputer</option></select>
@@ -257,6 +263,18 @@ async function auth(signup) {
 }
 $("auth").onsubmit = e => { e.preventDefault(); auth(false); };
 $("signup").onclick = () => auth(true);
+$("magic").onclick = async () => {
+  if (!$("email").reportValidity()) return;
+  $("authmsg").textContent = "Tunggu...";
+  const { error } = await sb.auth.signInWithOtp({ email: $("email").value, options: { emailRedirectTo: location.origin + location.pathname } });
+  $("authmsg").textContent = error ? error.message : "Cek email, lalu ketuk link-nya untuk masuk.";
+};
+$("setpass").onclick = async () => {
+  if ($("newpass").value.length < 6) return void ($("passmsg").textContent = "Minimal 6 karakter");
+  const { error } = await sb.auth.updateUser({ password: $("newpass").value });
+  $("passmsg").textContent = error ? error.message : "Password sudah diganti";
+  if (!error) $("newpass").value = "";
+};
 let installer;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; $("install").hidden = false; });
 $("install").onclick = () => { installer.prompt(); $("install").hidden = true; };
@@ -265,7 +283,7 @@ $("new").onclick = $("new2").onclick = () => { chat = null; document.querySelect
 $("menu").onclick = () => document.querySelector("aside").classList.toggle("open");
 $("log").onclick = () => document.querySelector("aside").classList.remove("open");
 
-function openSettings() { $("account").textContent = email; $("skillmsg").textContent = ""; renderSkills(); $("provider").value = set.provider; $("key").value = set.api_key; $("settings").returnValue = ""; $("settings").showModal(); }
+function openSettings() { $("account").textContent = email; $("skillmsg").textContent = ""; $("passmsg").textContent = ""; $("newpass").value = ""; renderSkills(); $("provider").value = set.provider; $("key").value = set.api_key; $("settings").returnValue = ""; $("settings").showModal(); }
 $("opensettings").onclick = openSettings;
 $("settings").onclose = async () => {
   if ($("settings").returnValue !== "save") return;
