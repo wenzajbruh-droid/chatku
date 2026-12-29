@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chatku</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f0f0f">
 <style>
 :root{--bg:#faf9f5;--side:#f0eee6;--card:#fff;--ink:#1f1e1d;--mute:#6f6d66;--line:#dedbd0;--me:#e3ecf7;--on:#e4e2d8;--red:#b3362e}
 @media(prefers-color-scheme:dark){:root{--bg:#0f0f0f;--side:#121212;--card:#1f1f1f;--ink:#f2f2f2;--mute:#9b9b9b;--line:#333;--me:#16263d;--on:#404040;--red:#f07a6e}}
@@ -110,6 +113,7 @@ dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:a
       <input id="key" type="password" autocomplete="off">
       <button class="primary" value="save">Simpan</button>
     </div>
+    <button type="button" id="install" class="primary" hidden>Pasang aplikasi</button>
     <button type="button" id="logout">Keluar</button>
   </form>
 </dialog>
@@ -243,6 +247,9 @@ async function auth(signup) {
 }
 $("auth").onsubmit = e => { e.preventDefault(); auth(false); };
 $("signup").onclick = () => auth(true);
+let installer;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; $("install").hidden = false; });
+$("install").onclick = () => { installer.prompt(); $("install").hidden = true; };
 $("logout").onclick = () => sb.auth.signOut();
 $("new").onclick = $("new2").onclick = () => { chat = null; document.querySelector("aside").classList.remove("open"); showError(); render(); };
 $("menu").onclick = () => document.querySelector("aside").classList.toggle("open");
