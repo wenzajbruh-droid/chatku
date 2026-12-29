@@ -178,6 +178,7 @@ function addDownloads(el, markdown) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "dl"; b.textContent = "Unduh " + fileName(code[i].lang, i + 1);
     b.onclick = () => {
+      if (window.Android) return Android.save(fileName(code[i].lang, i + 1), code[i].text); // di APK
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([code[i].text], { type: "application/octet-stream" }));
       a.download = fileName(code[i].lang, i + 1); a.click();

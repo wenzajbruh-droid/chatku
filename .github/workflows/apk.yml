@@ -1,0 +1,26 @@
+name: APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      # shortcut: tanda tangan debug (berubah tiap build, update perlu uninstall); pakai keystore di Secrets kalau mau rilis resmi
+      - run: gradle -p android assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk chatku.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: chatku-apk, path: chatku.apk }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view apk >/dev/null 2>&1 || gh release create apk --title "Chatku APK" --notes "APK terbaru"
+          gh release upload apk chatku.apk --clobber
