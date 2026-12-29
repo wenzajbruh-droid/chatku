@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chatku</title>
+<style>
+:root{--bg:#faf9f5;--side:#f0eee6;--card:#fff;--ink:#1f1e1d;--mute:#6f6d66;--line:#dedbd0;--me:#e3ecf7;--on:#e4e2d8;--red:#b3362e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f0f0f;--side:#121212;--card:#1f1f1f;--ink:#f2f2f2;--mute:#9b9b9b;--line:#333;--me:#16263d;--on:#404040;--red:#f07a6e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif;height:100dvh;display:flex;overflow:hidden}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:10px 16px;min-width:0}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.round{width:44px;height:44px;padding:0;flex:none;font-size:20px;line-height:1}
+h1,h2,.brand{font-family:Georgia,serif;font-weight:500}
+#auth{margin:auto;width:min(340px,92vw);display:flex;flex-direction:column;gap:10px;text-align:center}
+#app{display:flex;flex:1;min-width:0}
+aside{width:290px;background:var(--side);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:8px;flex:none}
+.brand{font-size:28px;padding:0 8px}
+.label{color:var(--mute);font-size:14px;padding:8px 12px 0;margin:0}
+#list{flex:1;overflow:auto}
+.row{display:flex;border-radius:14px}
+.row button{background:none;border:0;text-align:left;padding:11px 12px}
+.row button:first-child{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.on{background:var(--on)}
+.foot{display:flex;gap:8px}.foot input{flex:1;width:0}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;gap:10px;align-items:center;padding:12px}
+#title{flex:1;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#log{flex:1;overflow:auto;padding:0 16px}
+.wrap{max-width:720px;margin-inline:auto;width:100%}
+#log h1{text-align:center;margin-top:25vh}
+.user{background:var(--me);border-radius:22px;padding:11px 16px;margin:16px 0 16px auto;width:fit-content;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
+.assistant{margin-block:16px;overflow-wrap:anywhere}
+.user img{display:block;max-width:100%;max-height:240px;border-radius:12px}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:2px 10px;margin:2px;font-size:14px}
+pre{background:var(--card);padding:12px;border-radius:14px;overflow:auto}
+.dl{font-size:14px;padding:6px 14px;margin-top:-8px}
+form#composer{padding:8px 12px 12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:8px}
+#text{width:100%;border:0;background:none;color:inherit;font:inherit;resize:none;outline:0;max-height:200px;field-sizing:content;padding:6px 10px}
+.bar{display:flex;align-items:center;gap:8px}
+#model{flex:1;background:none;border:0;font-size:14px;color:var(--mute)}
+#err{color:var(--red);text-align:center;margin:0;padding:0 16px}
+dialog{background:var(--bg);color:var(--ink);border:0;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:16px}
+dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:auto}
+.card{background:var(--card);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+.card input,.card select{background:var(--bg);width:100%}
+#logout{color:var(--red)}
+#menu{display:none}
+@media(max-width:700px){#menu{display:block}aside{position:fixed;inset:0 auto 0 0;width:82vw;z-index:2;transform:translateX(-100%);transition:transform .2s}aside.open{transform:none;box-shadow:0 0 0 100vw #0008}}
+</style>
+</head>
+<body>
+<form id="auth" hidden>
+  <h1>Chatku</h1>
+  <input id="email" type="email" placeholder="Email" aria-label="Email" required autocomplete="email">
+  <input id="pass" type="password" placeholder="Password (min. 6)" aria-label="Password" required minlength="6" autocomplete="current-password">
+  <button class="primary">Masuk</button>
+  <button type="button" id="signup">Daftar akun baru</button>
+  <p id="authmsg" role="status"></p>
+</form>
+
+<div id="app" hidden>
+  <aside>
+    <div class="brand">Chatku</div>
+    <p class="label">Terbaru</p>
+    <div id="list"></div>
+    <div class="foot">
+      <button id="opensettings" class="round" aria-label="Pengaturan">⚙</button>
+      <input id="search" type="search" placeholder="Cari" aria-label="Cari chat">
+      <button id="new" class="round primary" aria-label="Chat baru">✎</button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" class="round" aria-label="Menu">☰</button>
+      <p id="title"></p>
+      <button id="new2" class="round" aria-label="Chat baru">✎</button>
+    </header>
+    <div id="log" aria-live="polite"></div>
+    <p id="err" role="alert"></p>
+    <form id="composer" class="wrap">
+      <div class="box">
+        <div id="preview"></div>
+        <textarea id="text" rows="1" placeholder="Tanya Chatku" aria-label="Pesan"></textarea>
+        <div class="bar">
+          <button type="button" id="attach" class="round" aria-label="Lampirkan file">+</button>
+          <input id="file" type="file" multiple hidden>
+          <input id="model" list="models" placeholder="Pilih model" aria-label="Model">
+          <datalist id="models"></datalist>
+          <button id="send" class="round primary" aria-label="Kirim">↑</button>
+        </div>
+      </div>
+    </form>
+  </main>
+</div>
+
+<dialog id="settings">
+  <form method="dialog">
+    <button class="round" value="cancel" aria-label="Kembali">←</button>
+    <h1>Pengaturan</h1>
+    <div class="card" id="account"></div>
+    <div class="card">
+      <label for="provider">Penyedia</label>
+      <select id="provider"><option value="vikey">Vikey</option><option value="runcomputer">Runcomputer</option></select>
+      <label for="key">API key</label>
+      <input id="key" type="password" autocomplete="off">
+      <button class="primary" value="save">Simpan</button>
+    </div>
+    <button type="button" id="logout">Keluar</button>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script>
+const URL_ = "https://inbpwtcrimafhmsiecwy.supabase.co";
+const ANON = "sb_publishable_U4ysIKv5-e-cujozON4mHg_sBRDFAVe"; // publik; data dijaga RLS
+const sb = supabase.createClient(URL_, ANON);
+const $ = id => document.getElementById(id);
+let chats = [], chat = null, set = { provider: "vikey", api_key: "", model: "" }, files = [], busy = false, uid = null, email = "";
+
+const showError = e => { $("err").textContent = e ? (e.message || String(e)) : ""; };
+const check = ({ data, error }) => { if (error) throw error; return data; };
+
+async function api(path, body) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(URL_ + "/functions/v1/proxy", {
+    method: "POST",
+    headers: { apikey: ANON, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    body: JSON.stringify({ provider: set.provider, key: set.api_key, path, body })
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw new Error(j.error?.message || j.message || "Gagal (HTTP " + r.status + ")");
+  }
+  return r;
+}
+
+function bubble(m) {
+  const d = document.createElement("div");
+  d.className = m.role + " wrap";
+  const parts = Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }];
+  for (const f of m.files || []) {
+    const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = f.name; d.append(chip);
+  }
+  for (const p of parts) {
+    if (p.type === "image_url") {
+      const i = new Image(); i.src = p.image_url.url; i.alt = "Gambar terkirim"; d.append(i);
+    } else if (m.role === "assistant") {
+      // gambar dari balasan model diblokir: bisa dipakai membocorkan data lewat URL
+      d.innerHTML = DOMPurify.sanitize(marked.parse(p.text), { FORBID_TAGS: ["img", "style", "form"], FORBID_ATTR: ["style"] });
+      addDownloads(d, p.text);
+    } else d.append(p.text);
+  }
+  return d;
+}
+
+function fileName(info, n) {
+  const [lang = "", name] = (info || "").trim().split(/\s+/);
+  const ext = { python: "py", javascript: "js", typescript: "ts", markdown: "md", bash: "sh", text: "txt" }[lang] || lang.replace(/\W/g, "") || "txt";
+  return name ? name.replace(/[\\/:*?"<>|]/g, "_") : "file-" + n + "." + ext;
+}
+
+function addDownloads(el, markdown) {
+  const code = [];
+  marked.walkTokens(marked.lexer(markdown), t => { if (t.type === "code") code.push(t); });
+  el.querySelectorAll("pre").forEach((pre, i) => {
+    if (!code[i]) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "dl"; b.textContent = "Unduh " + fileName(code[i].lang, i + 1);
+    b.onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([code[i].text], { type: "application/octet-stream" }));
+      a.download = fileName(code[i].lang, i + 1); a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    pre.after(b);
+  });
+}
+
+function render() {
+  $("title").textContent = chat?.title || "";
+  if (chat?.messages.length) $("log").replaceChildren(...chat.messages.map(bubble));
+  else { const h = document.createElement("h1"); h.textContent = "Ada yang bisa dibantu?"; $("log").replaceChildren(h); }
+  const q = $("search").value.toLowerCase();
+  $("list").replaceChildren(...chats.filter(c => c.title.toLowerCase().includes(q)).map(c => {
+    const row = document.createElement("div"), open = document.createElement("button"), del = document.createElement("button");
+    row.className = "row" + (c === chat ? " on" : "");
+    open.textContent = c.title;
+    open.onclick = () => { chat = c; document.querySelector("aside").classList.remove("open"); showError(); render(); };
+    del.textContent = "×"; del.ariaLabel = "Hapus " + c.title; del.disabled = busy;
+    del.onclick = async () => {
+      if (!confirm("Hapus chat ini?")) return;
+      try { check(await sb.from("chats").delete().eq("id", c.id)); } catch (e) { return showError(e); }
+      chats = chats.filter(x => x !== c); if (chat === c) chat = null; render();
+    };
+    row.append(open, del); return row;
+  }));
+  $("log").scrollTop = $("log").scrollHeight;
+}
+$("search").oninput = render;
+
+async function loadModels() {
+  $("models").replaceChildren();
+  if (!set.api_key) return;
+  try {
+    const { data } = await (await api("models")).json();
+    $("models").replaceChildren(...data.map(m => new Option(m.id, m.id)));
+  } catch (e) { showError(e); }
+}
+
+const saveSettings = async () => check(await sb.from("settings").upsert({ user_id: uid, ...set }));
+
+async function start(session) {
+  $("auth").hidden = !!session; $("app").hidden = !session;
+  if (!session) { uid = null; chats = []; chat = null; set = { provider: "vikey", api_key: "", model: "" }; $("key").value = ""; $("settings").close(); clearFiles(); $("log").replaceChildren(); return; }
+  if (uid === session.user.id) return;
+  uid = session.user.id; email = session.user.email || "";
+  try {
+    const s = check(await sb.from("settings").select("provider,api_key,model").maybeSingle());
+    if (s) set = s;
+    chats = check(await sb.from("chats").select("id,title,messages").order("updated_at", { ascending: false }));
+  } catch (e) { uid = null; return showError(e); }
+  $("model").value = set.model; render(); loadModels();
+  if (!set.api_key) openSettings();
+}
+// setTimeout: memanggil Supabase langsung di dalam callback auth bisa deadlock
+sb.auth.onAuthStateChange((_, s) => setTimeout(() => start(s), 0));
+
+async function auth(signup) {
+  if (!$("auth").reportValidity()) return;
+  $("authmsg").textContent = "Tunggu...";
+  const cred = { email: $("email").value, password: $("pass").value };
+  const { data, error } = signup
+    ? await sb.auth.signUp({ ...cred, options: { emailRedirectTo: location.href } })
+    : await sb.auth.signInWithPassword(cred);
+  $("authmsg").textContent = error ? error.message : signup && !data.session ? "Cek email untuk konfirmasi, lalu masuk." : "";
+}
+$("auth").onsubmit = e => { e.preventDefault(); auth(false); };
+$("signup").onclick = () => auth(true);
+$("logout").onclick = () => sb.auth.signOut();
+$("new").onclick = $("new2").onclick = () => { chat = null; document.querySelector("aside").classList.remove("open"); showError(); render(); };
+$("menu").onclick = () => document.querySelector("aside").classList.toggle("open");
+$("log").onclick = () => document.querySelector("aside").classList.remove("open");
+
+function openSettings() { $("account").textContent = email; $("provider").value = set.provider; $("key").value = set.api_key; $("settings").returnValue = ""; $("settings").showModal(); }
+$("opensettings").onclick = openSettings;
+$("settings").onclose = async () => {
+  if ($("settings").returnValue !== "save") return;
+  if (set.provider !== $("provider").value) { set.model = ""; $("model").value = ""; }
+  set.provider = $("provider").value; set.api_key = $("key").value.trim();
+  showError();
+  try { await saveSettings(); } catch (e) { return showError(e); }
+  loadModels();
+};
+$("model").onchange = () => { set.model = $("model").value.trim(); saveSettings().catch(showError); };
+
+function clearFiles() { files = []; $("file").value = ""; $("preview").replaceChildren(); }
+
+// gambar dikecilkan supaya riwayat di database tidak membengkak
+async function readFile(f) {
+  if (f.type.startsWith("image/")) {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const c = Object.assign(document.createElement("canvas"), { width: bmp.width * k, height: bmp.height * k });
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    return { name: f.name, image: c.toDataURL("image/jpeg", 0.8) };
+  }
+  // shortcut: hanya file teks sampai 200 KB; tambah parser kalau butuh PDF/Word
+  const text = f.size <= 200000 ? await f.text() : null;
+  if (text === null || text.includes("\0")) throw new Error(f.name + ": hanya gambar atau file teks (maks. 200 KB)");
+  return { name: f.name, text };
+}
+$("attach").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  showError();
+  for (const f of $("file").files) {
+    try { files.push(await readFile(f)); } catch (e) { showError(e); }
+  }
+  $("file").value = "";
+  $("preview").replaceChildren(...files.map(f => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = f.name + " ×";
+    b.onclick = () => { files = files.filter(x => x !== f); b.remove(); };
+    return b;
+  }));
+};
+
+function toApi(messages) {
+  const system = { role: "system", content: "Jika membuat file, taruh seluruh isinya dalam blok kode dengan baris pembuka: ```bahasa nama-file.ext" };
+  return [system, ...messages.map(({ role, content, files }) => {
+    if (!files) return { role, content };
+    const extra = files.map(f => "File " + f.name + ":\n~~~~\n" + f.text + "\n~~~~").join("\n\n");
+    const join = t => [t, extra].filter(Boolean).join("\n\n");
+    return { role, content: Array.isArray(content) ? content.map(p => p.type === "text" ? { ...p, text: join(p.text) } : p) : join(content) };
+  })];
+}
+
+// memotong aliran SSE jadi potongan teks; sisa baris yang belum lengkap dikembalikan
+function parseSSE(buf) {
+  const lines = buf.split("\n"), rest = lines.pop();
+  let text = "";
+  for (const l of lines) {
+    if (!l.startsWith("data:")) continue;
+    const d = l.slice(5).trim();
+    if (d === "[DONE]") continue;
+    let j; try { j = JSON.parse(d); } catch { continue; }
+    if (j.error) throw new Error(j.error.message || "Error dari penyedia");
+    text += j.choices?.[0]?.delta?.content || "";
+  }
+  return { text, rest };
+}
+
+$("text").onkeydown = e => {
+  // di HP, Enter tetap baris baru
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("composer").requestSubmit(); }
+};
+$("composer").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (busy || (!text && !files.length)) return;
+  if (!set.api_key) return openSettings();
+  set.model = $("model").value.trim();
+  if (!set.model) return showError("Pilih model dulu");
+  busy = true; $("send").disabled = true; showError();
+  const c = chat || { id: crypto.randomUUID(), title: (text || files[0].name).slice(0, 60), messages: [] };
+  if (!chat) { chats.unshift(c); chat = c; }
+  const images = files.filter(f => f.image).map(f => ({ type: "image_url", image_url: { url: f.image } }));
+  const docs = files.filter(f => !f.image);
+  c.messages.push({ role: "user", content: images.length ? [{ type: "text", text }, ...images] : text, ...(docs.length && { files: docs }) });
+  $("text").value = ""; clearFiles();
+  const reply = { role: "assistant", content: "" };
+  const save = async () => check(await sb.from("chats").upsert({ id: c.id, user_id: uid, title: c.title, messages: c.messages, updated_at: new Date().toISOString() }));
+  render();
+  try {
+    await save();
+    const r = await api("chat/completions", { model: set.model, messages: toApi(c.messages), stream: true });
+    c.messages.push(reply);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      const out = parseSSE(buf + (done ? "\n" : value));
+      buf = out.rest; reply.content += out.text;
+      if (chat === c) render();
+      if (done) break;
+    }
+    if (!reply.content) throw new Error("Balasan kosong, coba model lain");
+  } catch (err) { showError(err); }
+  if (!reply.content && c.messages.at(-1) === reply) c.messages.pop();
+  try { await save(); } catch (err) { showError(err); }
+  busy = false; $("send").disabled = false; render();
+};
+
+console.assert(parseSSE('data: {"choices":[{"delta":{"content":"hai"}}]}\ndata: [DONE]\ndata: {"ch').text === "hai", "parseSSE");
+</script>
+</body>
+</html>
