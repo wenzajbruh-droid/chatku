@@ -40,6 +40,9 @@ header{display:flex;gap:10px;align-items:center;padding:12px}
 .user img{display:block;max-width:100%;max-height:240px;border-radius:12px}
 .chip{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:2px 10px;margin:2px;font-size:14px}
 pre{background:var(--card);padding:12px;border-radius:14px;overflow:auto}
+.think{color:var(--mute);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.think{animation:none}}
 .dl{font-size:14px;padding:6px 14px;margin-top:-8px}
 form#composer{padding:8px 12px 12px}
 .box{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:8px}
@@ -148,9 +151,9 @@ const check = ({ data, error }) => { if (error) throw error; return data; };
 
 async function api(path, body) {
   const { data: { session } } = await sb.auth.getSession();
-  const r = await fetch(URL_ + "/functions/v1/proxy", {
+  const r = await fetch("/api/proxy", {
     method: "POST",
-    headers: { apikey: ANON, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
     body: JSON.stringify({ provider: set.provider, key: set.api_key, path, body })
   });
   if (!r.ok) {
@@ -159,6 +162,12 @@ async function api(path, body) {
   }
   return r;
 }
+
+// HTML mentah dari model ditampilkan sebagai teks, bukan hilang disaring
+marked.use({ renderer: { html: h => (h.text ?? h).replace(/&/g, "&amp;").replace(/</g, "&lt;") } });
+
+let pending = null; // jawaban yang sedang ditunggu
+const thinkText = () => (pending.reply.content ? "Menulis… " : "Sedang berpikir… ") + Math.round((Date.now() - pending.since) / 1000) + " dtk";
 
 function bubble(m) {
   const d = document.createElement("div");
@@ -208,6 +217,9 @@ function render() {
   if (chat?.messages.length) $("log").replaceChildren(...chat.messages.map(bubble));
   else { const h = document.createElement("h1"); h.textContent = "Ada yang bisa dibantu?"; $("log").replaceChildren(h); }
   const q = $("search").value.toLowerCase();
+  if (pending && pending.chat === chat) {
+    const t = document.createElement("p"); t.className = "think wrap"; t.id = "think"; t.textContent = thinkText(); $("log").append(t);
+  }
   $("list").replaceChildren(...chats.filter(c => c.title.toLowerCase().includes(q)).map(c => {
     const row = document.createElement("div"), open = document.createElement("button"), del = document.createElement("button");
     row.className = "row" + (c === chat ? " on" : "");
@@ -423,6 +435,9 @@ $("composer").onsubmit = async e => {
   $("text").value = ""; clearFiles();
   const reply = { role: "assistant", content: "" };
   const save = async () => check(await sb.from("chats").upsert({ id: c.id, user_id: uid, title: c.title, messages: c.messages, updated_at: new Date().toISOString() }));
+  pending = { chat: c, reply, since: Date.now() };
+  const timer = setInterval(() => { if ($("think")) $("think").textContent = thinkText(); }, 1000);
+  let drawn = 0;
   render();
   try {
     await save();
@@ -434,11 +449,16 @@ $("composer").onsubmit = async e => {
       const { value, done } = await reader.read();
       const out = parseSSE(buf + (done ? "\n" : value));
       buf = out.rest; reply.content += out.text;
-      if (chat === c) render();
+      // digambar ulang maks. 5x per detik supaya HP tidak macet di jawaban panjang
+      if (chat === c && (done || Date.now() - drawn > 200)) { drawn = Date.now(); render(); }
       if (done) break;
     }
     if (!reply.content) throw new Error("Balasan kosong, coba model lain");
-  } catch (err) { showError(err); }
+  } catch (err) {
+    // TypeError = koneksi putus
+    showError(err instanceof TypeError ? (reply.content ? 'Koneksi putus, jawaban terpotong. Ketik "lanjutkan".' : "Koneksi putus sebelum ada jawaban. Coba lagi atau ganti model.") : err);
+  }
+  clearInterval(timer); pending = null;
   if (!reply.content && c.messages.at(-1) === reply) c.messages.pop();
   try { await save(); } catch (err) { showError(err); }
   busy = false; $("send").disabled = false; render();
