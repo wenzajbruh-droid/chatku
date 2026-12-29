@@ -117,8 +117,8 @@ dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:a
     <div class="card">
       <span>Skill</span>
       <div id="skills"></div>
-      <button type="button" id="addskill">Pasang skill (.md)</button>
-      <input id="skillfile" type="file" accept=".md,.txt,text/markdown,text/plain" hidden>
+      <button type="button" id="addskill">Pasang skill (.md / .zip)</button>
+      <input id="skillfile" type="file" accept=".md,.txt,.zip,.skill,text/markdown,text/plain,application/zip" hidden>
       <small id="skillmsg" role="status"></small>
     </div>
     <button type="button" id="install" class="primary" hidden>Pasang aplikasi</button>
@@ -129,6 +129,7 @@ dialog form{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:a
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script>
 const URL_ = "https://inbpwtcrimafhmsiecwy.supabase.co";
 const ANON = "sb_publishable_U4ysIKv5-e-cujozON4mHg_sBRDFAVe"; // publik; data dijaga RLS
@@ -297,14 +298,36 @@ async function updateSkills(next) {
   renderSkills();
 }
 $("addskill").onclick = () => $("skillfile").click();
+const SKILL_MAX = 100000;
+
+// SKILL.md diutamakan, lalu file teks pendukungnya; script dan aset dilewati
+async function readSkill(f) {
+  const tooBig = new Error("Skill terlalu besar (maks. 100 KB teks)");
+  if (!/\.(zip|skill)$/i.test(f.name)) {
+    if (f.size > SKILL_MAX) throw tooBig;
+    return f.text();
+  }
+  if (f.size > 5e6) throw new Error("ZIP maks. 5 MB");
+  let total = 0;
+  const entries = fflate.unzipSync(new Uint8Array(await f.arrayBuffer()), {
+    // dicek sebelum diekstrak supaya ZIP bom tidak menghabiskan memori
+    filter: e => { if (!/\.(md|txt)$/i.test(e.name) || e.name.startsWith("__MACOSX/")) return false; total += e.originalSize; if (total > SKILL_MAX) throw tooBig; return true; }
+  });
+  const mains = Object.keys(entries).filter(n => /(^|\/)SKILL\.md$/i.test(n));
+  if (mains.length !== 1) throw new Error("ZIP harus berisi tepat satu SKILL.md");
+  const root = mains[0].slice(0, -"SKILL.md".length);
+  return [mains[0], ...Object.keys(entries).filter(n => n !== mains[0] && n.startsWith(root)).sort()]
+    .map((n, i) => (i ? "\n\n### File: " + n.slice(root.length) + "\n" : "") + fflate.strFromU8(entries[n])).join("");
+}
 $("skillfile").onchange = async () => {
   const f = $("skillfile").files[0]; if (!f) return;
-  $("skillfile").value = "";
-  // shortcut: satu file .md maks. 50 KB; tambah baca ZIP kalau butuh skill berfolder
-  const text = f.size <= 50000 ? await f.text() : "";
-  if (!text.trim() || text.includes("\0")) return void ($("skillmsg").textContent = "Harus file teks .md, maks. 50 KB");
-  const name = text.match(/^---[\s\S]*?\nname:\s*["']?([^"'\r\n]+)/)?.[1].trim() || f.name.replace(/\.\w+$/, "");
-  updateSkills([...set.skills.filter(x => x.name !== name), { name, text, on: true }]);
+  $("skillfile").value = ""; $("skillmsg").textContent = "";
+  try {
+    const text = await readSkill(f);
+    if (!text.trim() || text.includes("\0")) throw new Error("Harus file teks .md atau ZIP berisi SKILL.md");
+    const name = text.match(/^---[\s\S]*?\nname:\s*["']?([^"'\r\n]+)/)?.[1].trim() || f.name.replace(/\.\w+$/, "");
+    await updateSkills([...set.skills.filter(x => x.name !== name), { name, text, on: true }]);
+  } catch (e) { $("skillmsg").textContent = e.message; }
 };
 
 // gambar dikecilkan supaya riwayat di database tidak membengkak
