@@ -191,6 +191,7 @@ jobs:
 
                   col.addView(btn("1. init shell (shizuku / su)") { initShell() })
                   col.addView(btn("2. find save files") { findSave() })
+                  col.addView(btn("search files for this number") { searchValue() })
                   col.addView(btn("force-stop game") { forceStop() })
                   col.addView(btn("3. smart patch (money + unlock)") { smartPatch() })
                   col.addView(btn("4. write save (backup first)") { applyRaw() })
@@ -330,6 +331,14 @@ jobs:
               private fun reloadCurrent() {
                   val p = currentPath ?: run { log("no file loaded"); return }
                   io.execute { loadFileInternal(p) }
+              }
+
+              private fun searchValue() {
+                  val n = money.text.toString().toLongOrNull() ?: run { log("isi angka dulu"); return }
+                  io.execute {
+                      val hits = shell("grep -raoE '.{0,60}$n.{0,20}' '$ROOT' 2>/dev/null | head -20")
+                      log(if (hits.isBlank()) "$n tidak ada di file mana pun" else hits.replace("$ROOT/", "").take(3000))
+                  }
               }
 
               private fun forceStop() {
