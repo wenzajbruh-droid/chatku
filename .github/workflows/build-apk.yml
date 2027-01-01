@@ -117,7 +117,6 @@ jobs:
           import android.os.Handler
           import android.os.Looper
           import android.text.InputType
-          import android.util.Base64
           import android.view.Gravity
           import android.view.View
           import android.widget.Button
@@ -238,7 +237,7 @@ jobs:
                   Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
               } catch (t: Throwable) { false }
 
-              private fun shell(cmd: String): String = try {
+              private fun shell(cmd: String, input: ByteArray? = null): String = try {
                   if (useShizuku && shizukuPing()) {
                       val clazz = Class.forName("rikka.shizuku.Shizuku")
                       val method = clazz.getDeclaredMethod(
@@ -250,12 +249,14 @@ jobs:
                       method.isAccessible = true
                       val p = method.invoke(null, arrayOf("sh", "-c", cmd), null, null)
                           as ShizukuRemoteProcess
+                      p.outputStream.use { o -> input?.let { o.write(it) } }
                       val out = p.inputStream.bufferedReader().use { it.readText() }
                       val err = p.errorStream.bufferedReader().use { it.readText() }
                       p.waitFor()
                       out + err
                   } else {
                       val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                      p.outputStream.use { o -> input?.let { o.write(it) } }
                       val out = p.inputStream.bufferedReader().use { it.readText() }
                       p.waitFor()
                       out
@@ -286,7 +287,7 @@ jobs:
                   io.execute {
                       // semua file di bawah ROOT, ukuran > 50B, top 25 by size
                       val listing = shell(
-                          "find '$ROOT' -type f -size +50c -exec stat -c '%s\t%n' {} + 2>/dev/null"
+                          "find '$ROOT' -type f -size +50c -size -300k ! -name '*.bak' ! -name '*.dll*' ! -name 'global-metadata.dat' -exec stat -c '%s\t%n' {} + 2>/dev/null"
                       )
                       val cands = listing.lines().mapNotNull { line ->
                           val t = line.indexOf('\t')
@@ -310,9 +311,6 @@ jobs:
                           }
                           log("${cands.size} candidate(s) — tap one below")
                       }
-
-                      // auto-load the biggest as before
-                      loadFileInternal(cands.first().path)
                   }
               }
 
@@ -383,10 +381,10 @@ jobs:
                       val existed = shell("test -f '$bak' && echo yes || echo no").trim() == "yes"
                       if (!existed) shell("cp '$path' '$bak'")
 
-                      val b64 = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                      val res = shell("echo '$b64' | base64 -d > '$path'")
+                      val bytes = text.toByteArray(Charsets.UTF_8)
+                      val res = shell("cat > '$path'", bytes)
                       val size = shell("cat '$path' | wc -c").trim()
-                      log("wrote $path (${size}B)")
+                      log(if (size == bytes.size.toString()) "wrote $path (${size}B)" else "WRITE FAILED: ${size}B on disk, expected ${bytes.size}B")
                       if (res.isNotBlank()) log(res.take(300))
                       log(if (existed) "backup preserved: $bak (original)" else "backup created: $bak (original)")
                   }
