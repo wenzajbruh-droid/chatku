@@ -1,0 +1,358 @@
+# .github/workflows/build-apk.yml
+name: build-apk
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: generate project
+        run: |
+          mkdir -p app/src/main/java/com/rizz/baksomod
+
+          cat > settings.gradle.kts << 'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven("https://maven.rikka.app/releases")
+              }
+          }
+          rootProject.name = "bakso-modmenu"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.10" apply false
+          }
+          EOF
+
+          cat > gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.rizz.baksomod"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.rizz.baksomod"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="false"
+                  android:label="Bakso Mod"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${applicationId}.shizuku"
+                      android:multiprocess="false"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/rizz/baksomod/MainActivity.kt << 'EOF'
+          package com.rizz.baksomod
+
+          import android.app.Activity
+          import android.content.pm.PackageManager
+          import android.graphics.Typeface
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.text.InputType
+          import android.util.Base64
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import rikka.shizuku.Shizuku
+          import rikka.shizuku.ShizukuRemoteProcess
+          import java.util.concurrent.Executors
+
+          class MainActivity : Activity() {
+
+              companion object {
+                  const val PKG  = "com.AkhirPekan.BaksoSimulator2Official"
+                  const val ROOT = "/storage/emulated/0/Android/data/$PKG"
+                  const val REQ  = 1001
+              }
+
+              private lateinit var status: TextView
+              private lateinit var money: EditText
+              private lateinit var raw: EditText
+
+              private val io = Executors.newSingleThreadExecutor()
+              private val main = Handler(Looper.getMainLooper())
+              @Volatile private var currentPath: String? = null
+              @Volatile private var useShizuku = false
+
+              private val permListener = Shizuku.OnRequestPermissionResultListener { code, grant ->
+                  if (code == REQ) {
+                      if (grant == PackageManager.PERMISSION_GRANTED) {
+                          useShizuku = true
+                          log("shizuku granted")
+                      } else {
+                          log("shizuku denied — will try su")
+                      }
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(buildUi())
+                  Shizuku.addRequestPermissionResultListener(permListener)
+              }
+
+              override fun onDestroy() {
+                  Shizuku.removeRequestPermissionResultListener(permListener)
+                  io.shutdownNow()
+                  super.onDestroy()
+              }
+
+              private fun buildUi(): View {
+                  val root = ScrollView(this).apply { isFillViewport = true }
+                  val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  val pad = dp(14)
+                  col.setPadding(pad, pad, pad, pad)
+
+                  status = TextView(this).apply {
+                      text = "1 init → 2 find → force-stop → 3 patch → 4 write"
+                      textSize = 12f
+                      typeface = Typeface.MONOSPACE
+                  }
+                  col.addView(status)
+
+                  money = EditText(this).apply {
+                      hint = "money value"
+                      inputType = InputType.TYPE_CLASS_NUMBER
+                      setText("999999999")
+                  }
+                  col.addView(money)
+
+                  col.addView(btn("1. init shell (shizuku / su)") { initShell() })
+                  col.addView(btn("2. find + load save") { findSave() })
+                  col.addView(btn("force-stop game") { forceStop() })
+                  col.addView(btn("3. smart patch (money + unlock)") { smartPatch() })
+                  col.addView(btn("4. write save (backup first)") { applyRaw() })
+                  col.addView(btn("reload from disk") { findSave() })
+
+                  raw = EditText(this).apply {
+                      hint = "raw save json appears here"
+                      minLines = 14
+                      gravity = Gravity.TOP or Gravity.START
+                      typeface = Typeface.MONOSPACE
+                      textSize = 11f
+                      inputType = InputType.TYPE_CLASS_TEXT or
+                          InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                          InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                  }
+                  col.addView(raw)
+
+                  root.addView(col)
+                  return root
+              }
+
+              private fun btn(label: String, onClick: () -> Unit): Button =
+                  Button(this).apply {
+                      text = label
+                      setOnClickListener { onClick() }
+                  }
+
+              private fun dp(v: Int): Int =
+                  (v * resources.displayMetrics.density).toInt()
+
+              private fun log(msg: String) {
+                  main.post { status.append("\n$msg") }
+              }
+
+              private fun shizukuPing(): Boolean = try { Shizuku.pingBinder() } catch (t: Throwable) { false }
+
+              private fun shizukuGranted(): Boolean = try {
+                  Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+              } catch (t: Throwable) { false }
+
+              private fun shell(cmd: String): String = try {
+                  if (useShizuku && shizukuPing()) {
+                      val clazz = Class.forName("rikka.shizuku.Shizuku")
+                      val method = clazz.getDeclaredMethod(
+                          "newProcess",
+                          Array<String>::class.java,
+                          Array<String>::class.java,
+                          String::class.java
+                      )
+                      method.isAccessible = true
+                      val p = method.invoke(null, arrayOf("sh", "-c", cmd), null, null)
+                          as ShizukuRemoteProcess
+                      val out = p.inputStream.bufferedReader().use { it.readText() }
+                      val err = p.errorStream.bufferedReader().use { it.readText() }
+                      p.waitFor()
+                      out + err
+                  } else {
+                      val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                      val out = p.inputStream.bufferedReader().use { it.readText() }
+                      p.waitFor()
+                      out
+                  }
+              } catch (t: Throwable) {
+                  "shell error: ${t.message}"
+              }
+
+              private fun initShell() {
+                  if (shizukuPing()) {
+                      if (shizukuGranted()) {
+                          useShizuku = true
+                          log("shizuku ready")
+                      } else {
+                          Shizuku.requestPermission(REQ)
+                          log("requesting shizuku permission…")
+                      }
+                      return
+                  }
+                  io.execute {
+                      log("no shizuku; root check: ${shell("id").trim().take(120)}")
+                  }
+              }
+
+              private fun findSave() {
+                  io.execute {
+                      val listing = shell(
+                          "find '$ROOT' -type f \\( -name '*.json' -o -name '*.sav' -o -name 'save*' \\) 2>/dev/null"
+                      )
+                      val files = listing.lines().map { it.trim() }.filter { it.startsWith("/") }
+                      if (files.isEmpty()) {
+                          log("no save candidates under $ROOT")
+                          log(shell("ls -1R '$ROOT' 2>/dev/null | head -80").take(1200))
+                          return@execute
+                      }
+                      log("candidates:\n" + files.joinToString("\n"))
+                      val best = files.filter { it.endsWith(".json") }
+                          .maxByOrNull {
+                              shell("stat -c%s '$it' 2>/dev/null").trim().toLongOrNull() ?: 0L
+                          } ?: files.first()
+                      currentPath = best
+                      val content = shell("cat '$best'")
+                      main.post {
+                          raw.setText(content)
+                          log("loaded $best (${content.length} chars)")
+                      }
+                  }
+              }
+
+              private fun forceStop() {
+                  io.execute {
+                      shell("am force-stop $PKG")
+                      log("force-stopped $PKG")
+                  }
+              }
+
+              private fun smartPatch() {
+                  val text = raw.text.toString()
+                  if (text.isBlank()) { log("raw editor empty"); return }
+                  val moneyVal = money.text.toString().toLongOrNull() ?: 999999999L
+                  var out = text
+                  var changed = 0
+
+                  out = Regex("(?i)(\"(?:money|cash|coins?|rupiah|balance|lp|tickets?|gold|gems?)\"\\s*:\\s*)(-?\\d+)")
+                      .replace(out) { m -> changed++; m.groupValues[1] + moneyVal }
+
+                  out = Regex("(?i)(\"(?:completed|iscompleted|done|finished)\"\\s*:\\s*)false")
+                      .replace(out) { m -> changed++; m.groupValues[1] + "true" }
+
+                  out = Regex("(?i)(\"(?:unlocked|isunlocked|unlockedall|allunlocked)\"\\s*:\\s*)false")
+                      .replace(out) { m -> changed++; m.groupValues[1] + "true" }
+
+                  out = Regex("(?i)(\"(?:locked|islocked)\"\\s*:\\s*)true")
+                      .replace(out) { m -> changed++; m.groupValues[1] + "false" }
+
+                  raw.setText(out)
+                  log("patched $changed field(s); money=$moneyVal — review then write")
+              }
+
+              private fun applyRaw() {
+                  val path = currentPath ?: run { log("no save loaded"); return }
+                  val text = raw.text.toString()
+                  io.execute {
+                      // backup asli cuma sekali: kalau .bak belum ada, kopi; kalau udah ada, biarin.
+                      val bak = "$path.bak"
+                      val existed = shell("test -f '$bak' && echo yes || echo no").trim() == "yes"
+                      if (!existed) shell("cp '$path' '$bak'")
+
+                      val b64 = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                      val res = shell("echo '$b64' | base64 -d > '$path'")
+                      val size = shell("cat '$path' | wc -c").trim()
+                      log("wrote $path (${size}B)")
+                      if (res.isNotBlank()) log(res.take(300))
+                      log(if (existed) "backup preserved: $bak (original)" else "backup created: $bak (original)")
+                  }
+              }
+          }
+          EOF
+
+      - name: assemble
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bakso-modmenu-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
