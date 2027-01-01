@@ -140,6 +140,7 @@ jobs:
               private lateinit var status: TextView
               private lateinit var money: EditText
               private lateinit var raw: EditText
+              private lateinit var candidatesBox: LinearLayout
 
               private val io = Executors.newSingleThreadExecutor()
               private val main = Handler(Looper.getMainLooper())
@@ -176,7 +177,7 @@ jobs:
                   col.setPadding(pad, pad, pad, pad)
 
                   status = TextView(this).apply {
-                      text = "1 init → 2 find → force-stop → 3 patch → 4 write"
+                      text = "1 init → 2 find → tap file → force-stop → 3 patch → 4 write"
                       textSize = 12f
                       typeface = Typeface.MONOSPACE
                   }
@@ -190,14 +191,20 @@ jobs:
                   col.addView(money)
 
                   col.addView(btn("1. init shell (shizuku / su)") { initShell() })
-                  col.addView(btn("2. find + load save") { findSave() })
+                  col.addView(btn("2. find save files") { findSave() })
                   col.addView(btn("force-stop game") { forceStop() })
                   col.addView(btn("3. smart patch (money + unlock)") { smartPatch() })
                   col.addView(btn("4. write save (backup first)") { applyRaw() })
-                  col.addView(btn("reload from disk") { findSave() })
+                  col.addView(btn("restore from .bak") { restoreBackup() })
+                  col.addView(btn("reload current file") { reloadCurrent() })
+
+                  candidatesBox = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                  }
+                  col.addView(candidatesBox)
 
                   raw = EditText(this).apply {
-                      hint = "raw save json appears here"
+                      hint = "raw file content appears here"
                       minLines = 14
                       gravity = Gravity.TOP or Gravity.START
                       typeface = Typeface.MONOSPACE
@@ -273,29 +280,58 @@ jobs:
                   }
               }
 
+              private data class Cand(val path: String, val size: Long)
+
               private fun findSave() {
                   io.execute {
+                      // semua file di bawah ROOT, ukuran > 50B, top 25 by size
                       val listing = shell(
-                          "find '$ROOT' -type f \\( -name '*.json' -o -name '*.sav' -o -name 'save*' \\) 2>/dev/null"
+                          "find '$ROOT' -type f -size +50c -exec stat -c '%s\t%n' {} + 2>/dev/null"
                       )
-                      val files = listing.lines().map { it.trim() }.filter { it.startsWith("/") }
-                      if (files.isEmpty()) {
-                          log("no save candidates under $ROOT")
+                      val cands = listing.lines().mapNotNull { line ->
+                          val t = line.indexOf('\t')
+                          if (t <= 0) return@mapNotNull null
+                          val sz = line.substring(0, t).trim().toLongOrNull() ?: return@mapNotNull null
+                          val p  = line.substring(t + 1).trim()
+                          if (p.startsWith("/")) Cand(p, sz) else null
+                      }.sortedByDescending { it.size }.take(25)
+
+                      if (cands.isEmpty()) {
+                          log("no files under $ROOT")
                           log(shell("ls -1R '$ROOT' 2>/dev/null | head -80").take(1200))
                           return@execute
                       }
-                      log("candidates:\n" + files.joinToString("\n"))
-                      val best = files.filter { it.endsWith(".json") }
-                          .maxByOrNull {
-                              shell("stat -c%s '$it' 2>/dev/null").trim().toLongOrNull() ?: 0L
-                          } ?: files.first()
-                      currentPath = best
-                      val content = shell("cat '$best'")
+
                       main.post {
-                          raw.setText(content)
-                          log("loaded $best (${content.length} chars)")
+                          candidatesBox.removeAllViews()
+                          for (c in cands) {
+                              val label = "${c.path.substringAfterLast('/')} — ${c.size}B"
+                              candidatesBox.addView(btn(label) { loadFile(c.path) })
+                          }
+                          log("${cands.size} candidate(s) — tap one below")
                       }
+
+                      // auto-load the biggest as before
+                      loadFileInternal(cands.first().path)
                   }
+              }
+
+              private fun loadFile(path: String) {
+                  io.execute { loadFileInternal(path) }
+              }
+
+              private fun loadFileInternal(path: String) {
+                  currentPath = path
+                  val content = shell("cat '$path'")
+                  main.post {
+                      raw.setText(content)
+                      log("loaded $path (${content.length} chars)")
+                  }
+              }
+
+              private fun reloadCurrent() {
+                  val p = currentPath ?: run { log("no file loaded"); return }
+                  io.execute { loadFileInternal(p) }
               }
 
               private fun forceStop() {
@@ -312,27 +348,37 @@ jobs:
                   var out = text
                   var changed = 0
 
-                  out = Regex("(?i)(\"(?:money|cash|coins?|rupiah|balance|lp|tickets?|gold|gems?)\"\\s*:\\s*)(-?\\d+)")
-                      .replace(out) { m -> changed++; m.groupValues[1] + moneyVal }
+                  // money: key apa pun yang ngandung money/cash/duit/uang/saldo/dll,
+                  // termasuk yang quote-nya escaped (\"money\":123 di dalam string JSON).
+                  val moneyKey = "(?:money|cash|coins?|rupiah|balance|lp|tickets?|gold|gems?|duit|uang|saldo|kredit|credit|funds|wallet|modal|kas|tabungan)"
+                  val moneyRe = Regex(
+                      "(?i)(\\\\?\"[a-z0-9_]*$moneyKey[a-z0-9_]*\\\\?\"\\s*:\\s*)(-?\\d+)"
+                  )
+                  out = moneyRe.replace(out) { m ->
+                      changed++; m.groupValues[1] + moneyVal
+                  }
 
-                  out = Regex("(?i)(\"(?:completed|iscompleted|done|finished)\"\\s*:\\s*)false")
+                  out = Regex("(?i)(\\\\?\"(?:completed|iscompleted|done|finished)\\\\?\"\\s*:\\s*)false")
                       .replace(out) { m -> changed++; m.groupValues[1] + "true" }
 
-                  out = Regex("(?i)(\"(?:unlocked|isunlocked|unlockedall|allunlocked)\"\\s*:\\s*)false")
+                  out = Regex("(?i)(\\\\?\"(?:unlocked|isunlocked|unlockedall|allunlocked)\\\\?\"\\s*:\\s*)false")
                       .replace(out) { m -> changed++; m.groupValues[1] + "true" }
 
-                  out = Regex("(?i)(\"(?:locked|islocked)\"\\s*:\\s*)true")
+                  out = Regex("(?i)(\\\\?\"(?:locked|islocked)\\\\?\"\\s*:\\s*)true")
                       .replace(out) { m -> changed++; m.groupValues[1] + "false" }
 
                   raw.setText(out)
-                  log("patched $changed field(s); money=$moneyVal — review then write")
+                  if (changed == 0) {
+                      log("patched 0 — file ini nggak punya key money. coba file lain dari list.")
+                  } else {
+                      log("patched $changed field(s); money=$moneyVal — review then write")
+                  }
               }
 
               private fun applyRaw() {
-                  val path = currentPath ?: run { log("no save loaded"); return }
+                  val path = currentPath ?: run { log("no file loaded"); return }
                   val text = raw.text.toString()
                   io.execute {
-                      // backup asli cuma sekali: kalau .bak belum ada, kopi; kalau udah ada, biarin.
                       val bak = "$path.bak"
                       val existed = shell("test -f '$bak' && echo yes || echo no").trim() == "yes"
                       if (!existed) shell("cp '$path' '$bak'")
@@ -343,6 +389,18 @@ jobs:
                       log("wrote $path (${size}B)")
                       if (res.isNotBlank()) log(res.take(300))
                       log(if (existed) "backup preserved: $bak (original)" else "backup created: $bak (original)")
+                  }
+              }
+
+              private fun restoreBackup() {
+                  val path = currentPath ?: run { log("no file loaded"); return }
+                  io.execute {
+                      val bak = "$path.bak"
+                      val ok = shell("test -f '$bak' && echo yes || echo no").trim() == "yes"
+                      if (!ok) { log("no backup at $bak"); return@execute }
+                      shell("cp '$bak' '$path'")
+                      log("restored $path <- $bak")
+                      loadFileInternal(path)
                   }
               }
           }
